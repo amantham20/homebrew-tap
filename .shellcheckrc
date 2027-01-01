@@ -1,0 +1,3 @@
+# The checks that Homebrew turns off for its own scripts. `brew style` only
+# picks up Homebrew's settings when the tap is inside its directory, not in CI.
+disable=SC2310,SC2311,SC2312

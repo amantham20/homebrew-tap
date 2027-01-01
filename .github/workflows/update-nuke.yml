@@ -1,0 +1,62 @@
+name: Update nuke
+
+# Pulls new nuke releases in from here, so that the nuke_rm repository needs no
+# token for this one.
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency: update-nuke
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the new formula
+      actions: write # start the Tests workflow
+    steps:
+      # Checks out this repository as a tap, too.
+      - uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
+
+      - name: Update the formula from the latest release
+        id: update
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release view --repo amantham20/nuke_rm --json tagName --jq .tagName)
+          gh release download "$tag" --repo amantham20/nuke_rm --pattern checksums.txt --dir "$RUNNER_TEMP"
+          scripts/update-nuke.sh "$tag" "$RUNNER_TEMP/checksums.txt"
+          if git diff --quiet -- Formula/nuke.rb; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Try the new formula out
+        if: steps.update.outputs.changed == 'true'
+        run: |
+          brew style amantham20/tap/nuke
+          brew audit --strict --online amantham20/tap/nuke
+          brew install amantham20/tap/nuke
+          brew test amantham20/tap/nuke
+
+      - name: Commit and push
+        if: steps.update.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(brew info --json=v2 amantham20/tap/nuke | jq -r '.formulae[0].versions.stable')
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "nuke $version" -- Formula/nuke.rb
+          gh auth setup-git
+          git push origin HEAD:main
+          # A push made with the built-in token starts no workflows by itself.
+          gh workflow run tests.yml --repo "$GITHUB_REPOSITORY" --ref main

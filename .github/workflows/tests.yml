@@ -1,0 +1,49 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  formulae:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      # Checks out this repository as a tap, too.
+      - uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
+
+      - run: scripts/test-update-nuke.sh
+      - run: brew style amantham20/tap
+      - run: brew audit --strict --online --tap=amantham20/tap
+
+      - name: Install and test every formula
+        run: |
+          for file in Formula/*.rb; do
+            formula="amantham20/tap/$(basename "$file" .rb)"
+            head=()
+            if brew info --json=v2 "$formula" | jq -e '.formulae[0].versions.stable == null' > /dev/null; then
+              head=(--HEAD)
+            fi
+            brew install "${head[@]}" "$formula"
+            brew test "${head[@]}" "$formula"
+          done
+
+      # Finds mistakes in the template before a release does.
+      - name: Check the formula that update-nuke.sh generates
+        run: |
+          scripts/update-nuke.sh v999.0.0 scripts/fixtures/checksums.txt
+          brew style amantham20/tap/nuke
+          brew audit --strict amantham20/tap/nuke
+          git checkout -- Formula/nuke.rb

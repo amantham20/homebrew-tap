@@ -1,0 +1,69 @@
+class Nuke < Formula
+  desc "Safer, faster and more user-friendly alternative to rm"
+  homepage "https://github.com/amantham20/nuke_rm"
+  license "MIT"
+
+  head do
+    url "https://github.com/amantham20/nuke_rm.git", branch: "main"
+
+    depends_on "rust" => :build
+  end
+
+  on_macos do
+    on_arm do
+      url "https://github.com/amantham20/nuke_rm/releases/download/v@VERSION@/nuke-darwin-arm64"
+      sha256 "@SHA256_DARWIN_ARM64@"
+    end
+    on_intel do
+      url "https://github.com/amantham20/nuke_rm/releases/download/v@VERSION@/nuke-darwin-amd64"
+      sha256 "@SHA256_DARWIN_AMD64@"
+    end
+  end
+
+  on_linux do
+    on_arm do
+      url "https://github.com/amantham20/nuke_rm/releases/download/v@VERSION@/nuke-linux-arm64"
+      sha256 "@SHA256_LINUX_ARM64@"
+    end
+    on_intel do
+      url "https://github.com/amantham20/nuke_rm/releases/download/v@VERSION@/nuke-linux-amd64"
+      sha256 "@SHA256_LINUX_AMD64@"
+    end
+  end
+
+  def fetch
+    system "cargo", "fetch", *std_cargo_fetch_args if build.head?
+  end
+
+  def install
+    if build.head?
+      system "cargo", "install", *std_cargo_args
+    else
+      # The download is the bare binary, without the executable bit.
+      bin.install Dir["nuke-*"].first => "nuke"
+      chmod 0755, bin/"nuke"
+    end
+  end
+
+  service do
+    run [opt_bin/"nuke", "--cleanup-trash"]
+    run_type :cron
+    cron "0 2 * * *"
+    log_path var/"log/nuke-cleanup.log"
+    error_log_path var/"log/nuke-cleanup.log"
+  end
+
+  test do
+    ENV["HOME"] = testpath
+    assert_match "nuke #{version} ", shell_output("#{bin}/nuke --version") unless build.head?
+
+    (testpath/"notes.txt").write "keep me"
+
+    system bin/"nuke", "--force", "notes.txt"
+    refute_path_exists testpath/"notes.txt"
+    assert_match "notes.txt", shell_output("#{bin}/nuke --show-trash")
+
+    system bin/"nuke", "--restore=notes.txt"
+    assert_equal "keep me", (testpath/"notes.txt").read
+  end
+end
